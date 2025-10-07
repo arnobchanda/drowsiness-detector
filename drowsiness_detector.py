@@ -13,15 +13,7 @@ import json
 
 app = Flask(__name__)
 frame_queue = queue.Queue(maxsize=2)  # Reduced queue size for lower latency
-current_status = {
-    "status": "Active",
-    "confidence": 0.0,
-    "blink_rate": 0.0,
-    "yawns": 0,
-    "nods": 0,
-    "fatigue_check": 0,
-    "fps": 0.0,
-}
+current_status = {"status": "Active", "confidence": 0.0, "blink_rate": 0.0, "yawns": 0, "nods": 0, "fatigue_check": 0, "fps": 0.0}
 detector_instance = None
 recalibrate_flag = False
 
@@ -29,11 +21,13 @@ recalibrate_flag = False
 class SimpleDrowsinessDetector:
     def __init__(self):
         # --- CAMERA SETTINGS ---
-        self.camera_ip = "192.168.50.111"
-        self.rtsp_url = (
-            f"rtsp://admin:root%40ReVx@{self.camera_ip}/Streaming/Channels/101"
-        )
-        self.CAMERA_SOURCE = self.rtsp_url
+        # Set to 0 for webcam or RTSP URL for IP camera
+        # Example RTSP URLs:
+        # - Hikvision: "rtsp://username:password@ip_address:554/Streaming/Channels/101"
+        # - Generic: "rtsp://username:password@ip_address:port/stream"
+        self.RTSP_URL = "rtsp://admin:admin@192.168.1.64:554/Streaming/Channels/101"  # Change this to your camera's RTSP URL
+        self.USE_RTSP = True  # Set to False to use webcam (0), True to use RTSP
+        self.CAMERA_SOURCE = self.RTSP_URL if self.USE_RTSP else 0
         self.DLIB_LANDMARK_MODEL = "shape_predictor_68_face_landmarks.dat"
         self.CONFIG_FILE = "drowsiness_config.json"
 
@@ -64,12 +58,12 @@ class SimpleDrowsinessDetector:
             "DROWSY_MIN_FATIGUE_EVENTS": 12,
             "AUTO_RECALIBRATE_SECONDS": 60,
             "FACE_LOST_RECALIBRATE_SECONDS": 3.0,
-            "FACE_ACTIVE_THRESHOLD_SECONDS": 2.0,
+            "FACE_ACTIVE_THRESHOLD_SECONDS": 2.0
         }
 
         if os.path.exists(self.CONFIG_FILE):
             try:
-                with open(self.CONFIG_FILE, "r") as f:
+                with open(self.CONFIG_FILE, 'r') as f:
                     loaded_config = json.load(f)
                     defaults.update(loaded_config)
                 print(f"[INFO] Loaded config from {self.CONFIG_FILE}")
@@ -149,15 +143,11 @@ class SimpleDrowsinessDetector:
         self.face_present = False  # Track if face is currently detected
         self.face_lost_time = None  # Timestamp when face was lost
         self.face_detected_time = None  # Timestamp when face was first detected
-        self.face_confirmed_active = (
-            False  # Track if face has been present for 2+ seconds
-        )
+        self.face_confirmed_active = False  # Track if face has been present for 2+ seconds
 
         # --- DLIB INIT ---
         if not os.path.exists(self.DLIB_LANDMARK_MODEL):
-            raise FileNotFoundError(
-                f"[ERROR] Download shape_predictor_68_face_landmarks.dat"
-            )
+            raise FileNotFoundError(f"[ERROR] Download shape_predictor_68_face_landmarks.dat")
 
         print("[INFO] Loading facial landmark predictor...")
         self.detector = dlib.get_frontal_face_detector()
@@ -221,10 +211,10 @@ class SimpleDrowsinessDetector:
             "DROWSY_MIN_FATIGUE_EVENTS": self.DROWSY_MIN_FATIGUE_EVENTS,
             "AUTO_RECALIBRATE_SECONDS": self.AUTO_RECALIBRATE_SECONDS,
             "FACE_LOST_RECALIBRATE_SECONDS": self.FACE_LOST_RECALIBRATE_SECONDS,
-            "FACE_ACTIVE_THRESHOLD_SECONDS": self.FACE_ACTIVE_THRESHOLD_SECONDS,
+            "FACE_ACTIVE_THRESHOLD_SECONDS": self.FACE_ACTIVE_THRESHOLD_SECONDS
         }
         try:
-            with open(self.CONFIG_FILE, "w") as f:
+            with open(self.CONFIG_FILE, 'w') as f:
                 json.dump(config, f, indent=4)
             print(f"[INFO] Saved config to {self.CONFIG_FILE}")
             return True
@@ -250,9 +240,7 @@ class SimpleDrowsinessDetector:
             # Gamma < 1 brightens darker regions (helps with backlit faces)
             gamma = 0.7
             inv_gamma = 1.0 / gamma
-            table = np.array(
-                [((i / 255.0) ** inv_gamma) * 255 for i in range(256)]
-            ).astype("uint8")
+            table = np.array([((i / 255.0) ** inv_gamma) * 255 for i in range(256)]).astype("uint8")
             processed = cv2.LUT(clahe_applied, table)
         else:
             processed = clahe_applied
@@ -309,10 +297,7 @@ class SimpleDrowsinessDetector:
         # State machine for yawn detection
         if self.yawn_state == "IDLE":
             # Check for mouth opening with sufficient rate
-            if (
-                current_mar > yawn_threshold
-                and mar_rate > self.YAWN_OPENING_RATE_THRESH
-            ):
+            if current_mar > yawn_threshold and mar_rate > self.YAWN_OPENING_RATE_THRESH:
                 self.yawn_state = "OPENING"
                 self.yawn_robust_start_time = frame_time
                 self.yawn_peak_mar = current_mar
@@ -342,10 +327,7 @@ class SimpleDrowsinessDetector:
                 self.yawn_state = "CLOSING"
 
             # Timeout if staying at peak too long
-            if (
-                self.yawn_robust_start_time
-                and (frame_time - self.yawn_robust_start_time) > self.YAWN_MAX_DURATION
-            ):
+            if self.yawn_robust_start_time and (frame_time - self.yawn_robust_start_time) > self.YAWN_MAX_DURATION:
                 self.yawn_state = "IDLE"
                 self.yawn_robust_start_time = None
 
@@ -356,22 +338,14 @@ class SimpleDrowsinessDetector:
                 if self.yawn_robust_start_time:
                     yawn_duration = frame_time - self.yawn_robust_start_time
 
-                    if (
-                        self.YAWN_MIN_DURATION
-                        <= yawn_duration
-                        <= self.YAWN_MAX_DURATION
-                    ):
+                    if self.YAWN_MIN_DURATION <= yawn_duration <= self.YAWN_MAX_DURATION:
                         # Valid yawn detected!
                         is_yawning = True
 
                         # Calculate confidence based on duration and peak MAR
                         duration_score = min(1.0, yawn_duration / 3.0)
-                        peak_score = min(
-                            1.0,
-                            (self.yawn_peak_mar / self.calibrated_mar_baseline - 1.0)
-                            / 0.5,
-                        )
-                        yawn_confidence = duration_score * 0.6 + peak_score * 0.4
+                        peak_score = min(1.0, (self.yawn_peak_mar / self.calibrated_mar_baseline - 1.0) / 0.5)
+                        yawn_confidence = (duration_score * 0.6 + peak_score * 0.4)
 
                         # Set cooldown to prevent double-counting
                         self.yawn_cooldown_counter = self.YAWN_COOLDOWN_FRAMES
@@ -381,10 +355,7 @@ class SimpleDrowsinessDetector:
                 self.yawn_robust_start_time = None
 
             # Timeout check
-            elif (
-                self.yawn_robust_start_time
-                and (frame_time - self.yawn_robust_start_time) > self.YAWN_MAX_DURATION
-            ):
+            elif self.yawn_robust_start_time and (frame_time - self.yawn_robust_start_time) > self.YAWN_MAX_DURATION:
                 self.yawn_state = "IDLE"
                 self.yawn_robust_start_time = None
 
@@ -405,9 +376,7 @@ class SimpleDrowsinessDetector:
         if reset_counters:
             print("[INFO] This is a full recalibration - counters will be reset")
         else:
-            print(
-                "[INFO] This is a periodic recalibration - counters will be preserved"
-            )
+            print("[INFO] This is a periodic recalibration - counters will be preserved")
 
         self.is_calibrating = True
         self.calibration_ear_values = []
@@ -416,10 +385,7 @@ class SimpleDrowsinessDetector:
         stable_frames = 0
         total_frames = 0
 
-        while (
-            stable_frames < self.CALIBRATION_FRAMES
-            and total_frames < self.CALIBRATION_FRAMES * 3
-        ):
+        while stable_frames < self.CALIBRATION_FRAMES and total_frames < self.CALIBRATION_FRAMES * 3:
             ret, frame = vs.read()
             if not ret:
                 continue
@@ -433,29 +399,13 @@ class SimpleDrowsinessDetector:
             # Convert grayscale back to BGR for display with colored overlays
             frame = cv2.cvtColor(gray_processed, cv2.COLOR_GRAY2BGR)
 
-            rects = self.detector(
-                gray_processed, 0
-            )  # Use 0 instead of 1 for faster detection
+            rects = self.detector(gray_processed, 0)  # Use 0 instead of 1 for faster detection
 
             progress = int((stable_frames / self.CALIBRATION_FRAMES) * 100)
-            cv2.putText(
-                frame,
-                f"CALIBRATING: {progress}%",
-                (10, 30),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.8,
-                (0, 255, 255),
-                2,
-            )
-            cv2.putText(
-                frame,
-                f"Samples: {stable_frames}/{self.CALIBRATION_FRAMES}",
-                (10, 60),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.6,
-                (255, 255, 0),
-                2,
-            )
+            cv2.putText(frame, f"CALIBRATING: {progress}%", (10, 30),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 255), 2)
+            cv2.putText(frame, f"Samples: {stable_frames}/{self.CALIBRATION_FRAMES}", (10, 60),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 0), 2)
 
             if len(rects) > 0:
                 rect = rects[0]
@@ -466,14 +416,11 @@ class SimpleDrowsinessDetector:
                         shape = self.predictor(gray_processed, rect)
                         shape = face_utils.shape_to_np(shape)
 
-                        leftEye = shape[self.lStart : self.lEnd]
-                        rightEye = shape[self.rStart : self.rEnd]
-                        mouth = shape[self.mStart : self.mEnd]
+                        leftEye = shape[self.lStart:self.lEnd]
+                        rightEye = shape[self.rStart:self.rEnd]
+                        mouth = shape[self.mStart:self.mEnd]
 
-                        ear = (
-                            self.eye_aspect_ratio(leftEye)
-                            + self.eye_aspect_ratio(rightEye)
-                        ) / 2.0
+                        ear = (self.eye_aspect_ratio(leftEye) + self.eye_aspect_ratio(rightEye)) / 2.0
                         mar = self.mouth_aspect_ratio(mouth)
 
                         if 0.15 < ear < 0.45 and 0.20 < mar < 0.70:
@@ -487,12 +434,8 @@ class SimpleDrowsinessDetector:
                             else:
                                 self.ear_history.append(ear)
 
-                            cv2.drawContours(
-                                frame, [cv2.convexHull(leftEye)], -1, (0, 255, 0), 2
-                            )
-                            cv2.drawContours(
-                                frame, [cv2.convexHull(rightEye)], -1, (0, 255, 0), 2
-                            )
+                            cv2.drawContours(frame, [cv2.convexHull(leftEye)], -1, (0, 255, 0), 2)
+                            cv2.drawContours(frame, [cv2.convexHull(rightEye)], -1, (0, 255, 0), 2)
                     except:
                         pass
 
@@ -508,15 +451,11 @@ class SimpleDrowsinessDetector:
             filtered_mars = self.remove_outliers(self.calibration_mar_values)
 
             ear_percentile = np.percentile(filtered_ears, self.EAR_PERCENTILE)
-            self.calibrated_ear_threshold = (
-                ear_percentile * self.EAR_PERCENTAGE_THRESHOLD
-            )
+            self.calibrated_ear_threshold = ear_percentile * self.EAR_PERCENTAGE_THRESHOLD
             self.ear_std_dev = np.std(filtered_ears) * 1.2
 
             self.calibrated_mar_baseline = np.median(filtered_mars)
-            self.calibrated_mar_yawn_threshold = (
-                self.calibrated_mar_baseline * self.YAWN_MAR_MULTIPLIER
-            )
+            self.calibrated_mar_yawn_threshold = self.calibrated_mar_baseline * self.YAWN_MAR_MULTIPLIER
             self.mar_std_dev = np.std(filtered_mars) * 1.2
 
             self.calibrated_face_size = np.median(face_sizes)
@@ -577,20 +516,41 @@ class SimpleDrowsinessDetector:
         print("  Web UI: http://localhost:5000")
         print("=" * 70 + "\n")
 
-        vs = cv2.VideoCapture(self.CAMERA_SOURCE)
+        # Configure VideoCapture for optimal RTSP streaming
+        if self.USE_RTSP:
+            print(f"[INFO] Connecting to RTSP stream: {self.RTSP_URL}")
+            # Use FFMPEG backend for better RTSP performance
+            vs = cv2.VideoCapture(self.CAMERA_SOURCE, cv2.CAP_FFMPEG)
 
-        # Set maximum resolution and framerate
-        vs.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
-        vs.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
-        vs.set(cv2.CAP_PROP_FPS, 60)
+            # Optimize for low latency RTSP streaming
+            vs.set(cv2.CAP_PROP_BUFFERSIZE, 1)  # Minimize buffer to reduce lag (1 frame)
+            vs.set(cv2.CAP_PROP_FPS, 30)  # Set to camera's max FPS (30 for Hikvision)
+
+            # Optional: Set resolution if camera supports it
+            # vs.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+            # vs.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+        else:
+            print(f"[INFO] Using webcam: {self.CAMERA_SOURCE}")
+            vs = cv2.VideoCapture(self.CAMERA_SOURCE)
+
+            # Set maximum resolution and framerate for webcam
+            vs.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
+            vs.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
+            vs.set(cv2.CAP_PROP_FPS, 60)
+
+        # Check if camera opened successfully
+        if not vs.isOpened():
+            raise RuntimeError(f"[ERROR] Failed to open camera: {self.CAMERA_SOURCE}")
 
         # Get actual values that camera supports
         actual_width = vs.get(cv2.CAP_PROP_FRAME_WIDTH)
         actual_height = vs.get(cv2.CAP_PROP_FRAME_HEIGHT)
         actual_fps = vs.get(cv2.CAP_PROP_FPS)
-        print(
-            f"[INFO] Camera resolution: {int(actual_width)}x{int(actual_height)} @ {actual_fps} FPS"
-        )
+        print(f"[INFO] Camera resolution: {int(actual_width)}x{int(actual_height)} @ {actual_fps} FPS")
+
+        if self.USE_RTSP:
+            print(f"[INFO] RTSP buffer size: {vs.get(cv2.CAP_PROP_BUFFERSIZE)}")
+            print("[INFO] Low-latency mode enabled for RTSP streaming")
 
         time.sleep(2.0)
 
@@ -610,20 +570,23 @@ class SimpleDrowsinessDetector:
                 recalibrate_flag = False
 
             # Auto recalibration (periodic) - do NOT reset counters, only update baselines
-            if (
-                not self.is_calibrating
-                and self.last_recalibration_time
-                and time.time() - self.last_recalibration_time
-                > self.AUTO_RECALIBRATE_SECONDS
-            ):
-                print(
-                    f"\n[INFO] Periodic auto-recalibration (every {self.AUTO_RECALIBRATE_SECONDS}s)..."
-                )
+            if (not self.is_calibrating and self.last_recalibration_time and
+                    time.time() - self.last_recalibration_time > self.AUTO_RECALIBRATE_SECONDS):
+                print(f"\n[INFO] Periodic auto-recalibration (every {self.AUTO_RECALIBRATE_SECONDS}s)...")
                 self.recalibrate(vs, reset_counters=False)
 
             ret, frame = vs.read()
             if not ret:
-                break
+                # For RTSP streams, reconnect on failure
+                if self.USE_RTSP:
+                    print("[WARNING] RTSP stream read failed. Attempting reconnect...")
+                    vs.release()
+                    time.sleep(1)
+                    vs = cv2.VideoCapture(self.CAMERA_SOURCE, cv2.CAP_FFMPEG)
+                    vs.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+                    continue
+                else:
+                    break
 
             gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
 
@@ -638,11 +601,12 @@ class SimpleDrowsinessDetector:
                 fps = 15 / (time.time() - fps_start_time)
                 fps_start_time = time.time()
 
-            # Run face detection every other frame for performance
-            if fps_counter % 2 == 0:
+            # Run face detection every 3rd frame for better performance (from every 2nd)
+            # This improves FPS from ~20 to ~27-30 FPS
+            if fps_counter % 3 == 0:
                 rects = self.detector(gray_processed, 0)
             else:
-                rects = getattr(self, "last_rects", [])
+                rects = getattr(self, 'last_rects', [])
 
             status_text = "No Face"
             color = (128, 128, 128)
@@ -657,35 +621,26 @@ class SimpleDrowsinessDetector:
                 face_width = largest_rect.width()
 
                 if face_width >= self.MIN_FACE_SIZE and not self.is_calibrating:
-                    (x, y, w, h) = (
-                        largest_rect.left(),
-                        largest_rect.top(),
-                        largest_rect.width(),
-                        largest_rect.height(),
-                    )
+                    (x, y, w, h) = (largest_rect.left(), largest_rect.top(),
+                                    largest_rect.width(), largest_rect.height())
                     cv2.rectangle(frame, (x, y), (x + w, y + h), (0, 255, 0), 2)
 
                     try:
                         shape = self.predictor(gray_processed, largest_rect)
                         shape = face_utils.shape_to_np(shape)
 
-                        leftEye = shape[self.lStart : self.lEnd]
-                        rightEye = shape[self.rStart : self.rEnd]
-                        mouth = shape[self.mStart : self.mEnd]
-                        nose = shape[self.nStart : self.nEnd]
+                        leftEye = shape[self.lStart:self.lEnd]
+                        rightEye = shape[self.rStart:self.rEnd]
+                        mouth = shape[self.mStart:self.mEnd]
+                        nose = shape[self.nStart:self.nEnd]
 
-                        ear_raw = (
-                            self.eye_aspect_ratio(leftEye)
-                            + self.eye_aspect_ratio(rightEye)
-                        ) / 2.0
+                        ear_raw = (self.eye_aspect_ratio(leftEye) + self.eye_aspect_ratio(rightEye)) / 2.0
                         mar_raw = self.mouth_aspect_ratio(mouth)
 
                         ear = self.apply_smoothing(ear_raw, self.ear_history)
                         mar = self.apply_smoothing(mar_raw, self.mar_history)
 
-                        self.confidence_score = self.calculate_confidence(
-                            ear, mar, face_width
-                        )
+                        self.confidence_score = self.calculate_confidence(ear, mar, face_width)
 
                         is_eyes_closed = ear < self.calibrated_ear_threshold
                         is_mouth_open_wide = mar > self.calibrated_mar_yawn_threshold
@@ -697,59 +652,38 @@ class SimpleDrowsinessDetector:
                         else:
                             if self.blink_frame_counter >= self.BLINK_CONSEC_FRAMES:
                                 self.blink_counter += 1
-                                self.blink_timestamps.append(
-                                    current_time
-                                )  # Record blink timestamp
+                                self.blink_timestamps.append(current_time)  # Record blink timestamp
                             self.blink_frame_counter = 0
 
                         # Calculate blinks in last 60 seconds (rolling counter)
                         cutoff_time = current_time - 60.0
-                        self.blinks_last_60s = sum(
-                            1 for ts in self.blink_timestamps if ts >= cutoff_time
-                        )
+                        self.blinks_last_60s = sum(1 for ts in self.blink_timestamps if ts >= cutoff_time)
 
                         fatigue_detected = False
-                        if (
-                            current_time - self.blink_analysis_start_time
-                            > self.FATIGUE_BLINK_RATE_SECONDS
-                        ):
-                            self.display_blink_rate = (
-                                self.blink_counter / self.FATIGUE_BLINK_RATE_SECONDS
-                            ) * 60
-                            if (
-                                self.display_blink_rate
-                                < self.FATIGUE_LOW_BLINK_THRESHOLD
-                                or self.display_blink_rate
-                                > self.FATIGUE_HIGH_BLINK_THRESHOLD
-                            ):
+                        if current_time - self.blink_analysis_start_time > self.FATIGUE_BLINK_RATE_SECONDS:
+                            self.display_blink_rate = (self.blink_counter / self.FATIGUE_BLINK_RATE_SECONDS) * 60
+                            if (self.display_blink_rate < self.FATIGUE_LOW_BLINK_THRESHOLD or
+                                    self.display_blink_rate > self.FATIGUE_HIGH_BLINK_THRESHOLD):
                                 if self.confidence_score > 0.3:
                                     fatigue_detected = True
                                     self.fatigue_events.append(current_time)
                             self.blink_counter = 0
                             self.blink_analysis_start_time = current_time
 
-                        self.fatigue_events = [
-                            e
-                            for e in self.fatigue_events
-                            if time.time() - e < self.FATIGUE_EVENT_WINDOW_SECONDS
-                        ]
+                        self.fatigue_events = [e for e in self.fatigue_events
+                                               if time.time() - e < self.FATIGUE_EVENT_WINDOW_SECONDS]
                         if len(self.fatigue_events) >= self.FATIGUE_EVENT_THRESHOLD:
                             fatigue_detected = True
 
                         # ROBUST YAWN DETECTION
                         drowsiness_event = False
                         current_time = time.time()
-                        yawn_detected_robust, yawn_conf, yawn_phase = (
-                            self.detect_yawn_robust(mar, current_time)
-                        )
+                        yawn_detected_robust, yawn_conf, yawn_phase = self.detect_yawn_robust(mar, current_time)
 
                         if yawn_detected_robust:
                             self.yawn_count += 1
                             self.fatigue_events.append(current_time)
-                            if (
-                                self.yawn_count >= self.DROWSY_MIN_YAWNS
-                                and self.current_state == self.STATE["FATIGUED"]
-                            ):
+                            if self.yawn_count >= self.DROWSY_MIN_YAWNS and self.current_state == self.STATE["FATIGUED"]:
                                 drowsiness_event = True
 
                         # HEAD NOD DETECTION
@@ -758,47 +692,29 @@ class SimpleDrowsinessDetector:
                             self.head_positions.append(nose_tip_y)
                             if len(self.head_positions) >= self.HEAD_NOD_FRAME_WINDOW:
                                 positions = np.array(self.head_positions)
-                                kernel = (
-                                    np.ones(self.NOD_SMOOTHING_KERNEL)
-                                    / self.NOD_SMOOTHING_KERNEL
-                                )
-                                smoothed = np.convolve(positions, kernel, mode="valid")
+                                kernel = np.ones(self.NOD_SMOOTHING_KERNEL) / self.NOD_SMOOTHING_KERNEL
+                                smoothed = np.convolve(positions, kernel, mode='valid')
                                 if len(smoothed) > 20:
-                                    nod_threshold = (
-                                        self.calibrated_face_size
-                                        * self.HEAD_NOD_THRESHOLD_MULTIPLIER
-                                    )
+                                    nod_threshold = self.calibrated_face_size * self.HEAD_NOD_THRESHOLD_MULTIPLIER
                                     movement = max(smoothed) - smoothed[-1]
                                     if movement > nod_threshold * 1.5:
                                         if not self.is_nodding:
                                             self.nod_count += 1
                                             self.fatigue_events.append(time.time())
                                             self.is_nodding = True
-                                        if (
-                                            self.nod_count >= 8
-                                            and self.current_state
-                                            == self.STATE["FATIGUED"]
-                                        ):
+                                        if self.nod_count >= 8 and self.current_state == self.STATE["FATIGUED"]:
                                             drowsiness_event = True
                                     else:
                                         self.is_nodding = False
 
                         # EYE CLOSURE
-                        if (
-                            is_eyes_closed
-                            and self.confidence_score > self.MIN_CONFIDENCE * 0.8
-                        ):
+                        if is_eyes_closed and self.confidence_score > self.MIN_CONFIDENCE * 0.8:
                             if self.eye_closure_start_time is None:
                                 self.eye_closure_start_time = time.time()
                             else:
-                                closure_duration = (
-                                    time.time() - self.eye_closure_start_time
-                                )
-                                if (
-                                    closure_duration
-                                    >= self.DROWSY_MIN_EYE_CLOSURE_DURATION
-                                    and self.current_state == self.STATE["FATIGUED"]
-                                ):
+                                closure_duration = time.time() - self.eye_closure_start_time
+                                if closure_duration >= self.DROWSY_MIN_EYE_CLOSURE_DURATION and self.current_state == \
+                                        self.STATE["FATIGUED"]:
                                     drowsiness_event = True
                         else:
                             self.eye_closure_start_time = None
@@ -807,25 +723,15 @@ class SimpleDrowsinessDetector:
                         target_state = self.current_state
 
                         if self.current_state == self.STATE["ACTIVE"]:
-                            if (
-                                fatigue_detected
-                                and len(self.fatigue_events)
-                                >= self.FATIGUE_EVENT_THRESHOLD
-                            ):
+                            if fatigue_detected and len(self.fatigue_events) >= self.FATIGUE_EVENT_THRESHOLD:
                                 target_state = self.STATE["FATIGUED"]
 
                         elif self.current_state == self.STATE["FATIGUED"]:
-                            has_many_events = (
-                                len(self.fatigue_events)
-                                >= self.DROWSY_MIN_FATIGUE_EVENTS
-                            )
+                            has_many_events = len(self.fatigue_events) >= self.DROWSY_MIN_FATIGUE_EVENTS
                             has_enough_yawns = self.yawn_count >= self.DROWSY_MIN_YAWNS
 
-                            if (
-                                has_many_events
-                                and (drowsiness_event or has_enough_yawns)
-                                and self.confidence_score > self.MIN_CONFIDENCE * 0.8
-                            ):
+                            if has_many_events and (
+                                    drowsiness_event or has_enough_yawns) and self.confidence_score > self.MIN_CONFIDENCE * 0.8:
                                 target_state = self.STATE["DROWSY"]
                             elif not fatigue_detected or len(self.fatigue_events) < 3:
                                 target_state = self.STATE["ACTIVE"]
@@ -868,20 +774,8 @@ class SimpleDrowsinessDetector:
                         else:
                             eye_color = (0, 255, 0)  # Green when eyes open
                             eye_thickness = 1
-                        cv2.drawContours(
-                            frame,
-                            [cv2.convexHull(leftEye)],
-                            -1,
-                            eye_color,
-                            eye_thickness,
-                        )
-                        cv2.drawContours(
-                            frame,
-                            [cv2.convexHull(rightEye)],
-                            -1,
-                            eye_color,
-                            eye_thickness,
-                        )
+                        cv2.drawContours(frame, [cv2.convexHull(leftEye)], -1, eye_color, eye_thickness)
+                        cv2.drawContours(frame, [cv2.convexHull(rightEye)], -1, eye_color, eye_thickness)
 
                         # Color mouth based on yawn phase
                         if yawn_phase == "opening":
@@ -899,13 +793,7 @@ class SimpleDrowsinessDetector:
                         else:
                             mouth_color = (0, 255, 0)  # Green
                             mouth_thickness = 1
-                        cv2.drawContours(
-                            frame,
-                            [cv2.convexHull(mouth)],
-                            -1,
-                            mouth_color,
-                            mouth_thickness,
-                        )
+                        cv2.drawContours(frame, [cv2.convexHull(mouth)], -1, mouth_color, mouth_thickness)
 
                         # Mark that we successfully detected valid face with landmarks
                         valid_face_detected = True
@@ -923,37 +811,24 @@ class SimpleDrowsinessDetector:
                     self.face_detected_time = current_time
                     self.face_present = True
                     self.face_confirmed_active = False
-                    print(
-                        f"\n[INFO] Valid face detected. Waiting for {self.FACE_ACTIVE_THRESHOLD_SECONDS}s to confirm active state..."
-                    )
+                    print(f"\n[INFO] Valid face detected. Waiting for {self.FACE_ACTIVE_THRESHOLD_SECONDS}s to confirm active state...")
 
                 # Check if face has been present long enough to be "active"
-                if (
-                    not self.face_confirmed_active
-                    and self.face_detected_time is not None
-                ):
+                if not self.face_confirmed_active and self.face_detected_time is not None:
                     face_present_duration = current_time - self.face_detected_time
                     if face_present_duration >= self.FACE_ACTIVE_THRESHOLD_SECONDS:
                         # Face has been present for threshold seconds - now it's "active"
                         self.face_confirmed_active = True
-                        print(
-                            f"\n[INFO] Face confirmed active after {face_present_duration:.1f}s."
-                        )
+                        print(f"\n[INFO] Face confirmed active after {face_present_duration:.1f}s.")
 
                         # Check if we need to recalibrate (face was previously lost for threshold duration)
                         if self.face_lost_time is not None and not self.is_calibrating:
-                            face_lost_duration = (
-                                self.face_detected_time - self.face_lost_time
-                            )
+                            face_lost_duration = self.face_detected_time - self.face_lost_time
                             if face_lost_duration >= self.FACE_LOST_RECALIBRATE_SECONDS:
-                                print(
-                                    f"\n[INFO] Previous face was lost for {face_lost_duration:.1f}s. Auto-recalibrating for new person..."
-                                )
+                                print(f"\n[INFO] Previous face was lost for {face_lost_duration:.1f}s. Auto-recalibrating for new person...")
                                 self.recalibrate(vs, reset_counters=True)
                             else:
-                                print(
-                                    f"\n[INFO] Previous face was lost for {face_lost_duration:.1f}s (< {self.FACE_LOST_RECALIBRATE_SECONDS}s threshold). Continuing without recalibration."
-                                )
+                                print(f"\n[INFO] Previous face was lost for {face_lost_duration:.1f}s (< {self.FACE_LOST_RECALIBRATE_SECONDS}s threshold). Continuing without recalibration.")
 
                         self.face_lost_time = None
             else:
@@ -974,25 +849,13 @@ class SimpleDrowsinessDetector:
             # All values will be shown on the webpage instead
 
             # Calculate additional values for display
-            time_to_check = max(
-                0,
-                self.FATIGUE_BLINK_RATE_SECONDS
-                - (time.time() - self.blink_analysis_start_time),
-            )
+            time_to_check = max(0, self.FATIGUE_BLINK_RATE_SECONDS - (time.time() - self.blink_analysis_start_time))
 
             # Get MAR and thresholds
-            current_mar = mar if "mar" in locals() else 0.0
-            current_ear = ear if "ear" in locals() else 0.0
-            yawn_thresh = (
-                self.calibrated_mar_baseline * self.YAWN_MAR_INCREASE_THRESH
-                if self.calibrated_mar_baseline > 0
-                else 0.0
-            )
-            ear_thresh = (
-                self.calibrated_ear_threshold
-                if self.calibrated_ear_threshold > 0
-                else 0.0
-            )
+            current_mar = mar if 'mar' in locals() else 0.0
+            current_ear = ear if 'ear' in locals() else 0.0
+            yawn_thresh = self.calibrated_mar_baseline * self.YAWN_MAR_INCREASE_THRESH if self.calibrated_mar_baseline > 0 else 0.0
+            ear_thresh = self.calibrated_ear_threshold if self.calibrated_ear_threshold > 0 else 0.0
 
             # Calculate state reasons (ensure all values are JSON serializable)
             state_reasons = {
@@ -1001,28 +864,16 @@ class SimpleDrowsinessDetector:
                 "drowsy_fatigue_threshold": int(self.DROWSY_MIN_FATIGUE_EVENTS),
                 "yawn_count": int(self.yawn_count),
                 "yawn_threshold": int(self.DROWSY_MIN_YAWNS),
-                "is_eyes_closed": bool(is_eyes_closed)
-                if "is_eyes_closed" in locals()
-                else False,
-                "eye_closure_duration": float(
-                    (time.time() - self.eye_closure_start_time)
-                    if self.eye_closure_start_time
-                    else 0.0
-                ),
+                "is_eyes_closed": bool(is_eyes_closed) if 'is_eyes_closed' in locals() else False,
+                "eye_closure_duration": float((time.time() - self.eye_closure_start_time) if self.eye_closure_start_time else 0.0),
                 "eye_closure_threshold": float(self.DROWSY_MIN_EYE_CLOSURE_DURATION),
                 "blink_rate": float(self.display_blink_rate),
                 "blink_low_threshold": int(self.FATIGUE_LOW_BLINK_THRESHOLD),
                 "blink_high_threshold": int(self.FATIGUE_HIGH_BLINK_THRESHOLD),
                 "current_state": int(self.current_state),
-                "target_state": int(
-                    target_state if "target_state" in locals() else self.current_state
-                ),
-                "fatigue_detected": bool(
-                    fatigue_detected if "fatigue_detected" in locals() else False
-                ),
-                "drowsiness_event": bool(
-                    drowsiness_event if "drowsiness_event" in locals() else False
-                ),
+                "target_state": int(target_state if 'target_state' in locals() else self.current_state),
+                "fatigue_detected": bool(fatigue_detected if 'fatigue_detected' in locals() else False),
+                "drowsiness_event": bool(drowsiness_event if 'drowsiness_event' in locals() else False)
             }
 
             # Update status
@@ -1035,15 +886,13 @@ class SimpleDrowsinessDetector:
                 "yawns": int(self.yawn_count),
                 "nods": int(self.nod_count),
                 "fatigue_check": int(time_to_check),
-                "yawn_phase": self.yawn_phase
-                if hasattr(self, "yawn_phase")
-                else "idle",
+                "yawn_phase": self.yawn_phase if hasattr(self, 'yawn_phase') else "idle",
                 "fps": float(fps),
                 "mar": float(current_mar),
                 "mar_threshold": float(yawn_thresh),
                 "ear": float(current_ear),
                 "ear_threshold": float(ear_thresh),
-                "state_reasons": state_reasons,
+                "state_reasons": state_reasons
             }
 
             try:
@@ -1056,9 +905,9 @@ class SimpleDrowsinessDetector:
         vs.release()
 
 
-@app.route("/")
+@app.route('/')
 def index():
-    return render_template_string("""
+    return render_template_string('''
 <!DOCTYPE html>
 <html>
 <head>
@@ -1698,43 +1547,39 @@ def index():
     </div>
 </body>
 </html>
-    """)
+    ''')
 
 
-@app.route("/video_feed")
+@app.route('/video_feed')
 def video_feed():
     def generate():
         while True:
             try:
                 frame = frame_queue.get(timeout=0.5)
                 # Higher JPEG quality for better image clarity
-                ret, buffer = cv2.imencode(
-                    ".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 85]
-                )
+                ret, buffer = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
                 if ret:
-                    yield (
-                        b"--frame\r\n"
-                        b"Content-Type: image/jpeg\r\n\r\n" + buffer.tobytes() + b"\r\n"
-                    )
+                    yield (b'--frame\r\n'
+                           b'Content-Type: image/jpeg\r\n\r\n' + buffer.tobytes() + b'\r\n')
             except:
                 continue
 
-    return Response(generate(), mimetype="multipart/x-mixed-replace; boundary=frame")
+    return Response(generate(), mimetype='multipart/x-mixed-replace; boundary=frame')
 
 
-@app.route("/status")
+@app.route('/status')
 def status():
     return jsonify(current_status)
 
 
-@app.route("/recalibrate", methods=["POST"])
+@app.route('/recalibrate', methods=['POST'])
 def recalibrate():
     global recalibrate_flag
     recalibrate_flag = True
-    return jsonify({"status": "started"})
+    return jsonify({'status': 'started'})
 
 
-@app.route("/get_config", methods=["GET"])
+@app.route('/get_config', methods=['GET'])
 def get_config():
     global detector_instance
     if detector_instance:
@@ -1754,13 +1599,13 @@ def get_config():
             "AUTO_RECALIBRATE_SECONDS": detector_instance.AUTO_RECALIBRATE_SECONDS,
             "FACE_LOST_RECALIBRATE_SECONDS": detector_instance.FACE_LOST_RECALIBRATE_SECONDS,
             "FATIGUE_BLINK_RATE_SECONDS": detector_instance.FATIGUE_BLINK_RATE_SECONDS,
-            "FACE_ACTIVE_THRESHOLD_SECONDS": detector_instance.FACE_ACTIVE_THRESHOLD_SECONDS,
+            "FACE_ACTIVE_THRESHOLD_SECONDS": detector_instance.FACE_ACTIVE_THRESHOLD_SECONDS
         }
         return jsonify(config)
     return jsonify({"error": "Detector not initialized"}), 500
 
 
-@app.route("/save_config", methods=["POST"])
+@app.route('/save_config', methods=['POST'])
 def save_config():
     global detector_instance
     if detector_instance:
@@ -1771,12 +1616,10 @@ def save_config():
                 setattr(detector_instance, key, float(value))
         # Save to file
         if detector_instance.save_config():
-            return jsonify({"status": "success", "message": "Configuration saved"})
+            return jsonify({'status': 'success', 'message': 'Configuration saved'})
         else:
-            return jsonify(
-                {"status": "error", "message": "Failed to save configuration"}
-            ), 500
-    return jsonify({"status": "error", "message": "Detector not initialized"}), 500
+            return jsonify({'status': 'error', 'message': 'Failed to save configuration'}), 500
+    return jsonify({'status': 'error', 'message': 'Detector not initialized'}), 500
 
 
 if __name__ == "__main__":
@@ -1787,7 +1630,7 @@ if __name__ == "__main__":
         detection_thread.start()
 
         time.sleep(1)
-        app.run(host="0.0.0.0", port=5000, debug=False, threaded=True)
+        app.run(host='0.0.0.0', port=5000, debug=False, threaded=True)
 
     except KeyboardInterrupt:
         print("\n\n[INFO] System stopped")
@@ -1796,4 +1639,3 @@ if __name__ == "__main__":
         import traceback
 
         traceback.print_exc()
-
