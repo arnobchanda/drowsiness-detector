@@ -1,0 +1,11 @@
+services:
+  # --- Drowsiness Detection Service ---
+  drowsiness-detector:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: drowsiness-monitor
+    restart: unless-stopped
+    privileged: true # Required for camera access
+    ports:
+      - "5000:5000"
